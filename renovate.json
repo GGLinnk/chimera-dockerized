@@ -1,0 +1,45 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track stable Chimera releases and their peeled Git commits together",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "(?:^|\\n)ARG CHIMERA_VERSION=(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\r?\\nARG CHIMERA_COMMIT=(?<currentDigest>[a-f0-9]{40})(?:\\r?\\n|$)"
+      ],
+      "depNameTemplate": "quinck-io/chimera",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the pinned scanner images used in CI",
+      "managerFilePatterns": ["/^\\.github\\/workflows\\/ci\\.yml$/"],
+      "matchStrings": [
+        "(?<depName>aquasec/trivy|hadolint/hadolint):(?<currentValue>[a-z0-9.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Automerge release changes through GitHub required checks",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["quinck-io/chimera"],
+      "ignoreUnstable": true,
+      "pinDigests": true,
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "description": "Never adopt a moved Chimera tag automatically",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["quinck-io/chimera"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
+    }
+  ]
+}

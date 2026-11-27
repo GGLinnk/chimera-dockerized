@@ -1,0 +1,19 @@
+services:
+  chimera:
+    image: ${CHIMERA_IMAGE:-ghcr.io/gglinnk/chimera-docker:latest}
+    restart: unless-stopped
+    stop_grace_period: ${CHIMERA_STOP_GRACE_PERIOD:-420s}
+    environment:
+      RUST_LOG: ${RUST_LOG:-info}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777
+    volumes:
+      - chimera-state:/var/lib/chimera
+
+volumes:
+  chimera-state:

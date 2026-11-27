@@ -1,0 +1,103 @@
+name: Smoke-test the packaged runner
+description: Exercise Compose and a simulated local runner broker
+inputs:
+  image:
+    description: Reference of the candidate image already loaded into the local Docker engine
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check the container CLI and runtime tools
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        docker run --rm "$IMAGE" --version | grep -E '^chimera [0-9]'
+        for command in register unregister start status; do
+          docker run --rm "$IMAGE" "$command" --help > /dev/null
+        done
+        docker run --rm --entrypoint sh "$IMAGE" -ec '
+          test "$(id -u)" = 10001
+          test -w /var/lib/chimera
+          test ! -w /usr/local/bin/chimera
+          test ! -S /var/run/docker.sock
+          for tool in bash curl git ssh tar unzip xz zstd; do command -v "$tool"; done
+          node --version | grep -E "^v24\."
+        '
+
+    - name: Check Compose persistence and shutdown against a simulated broker
+      shell: bash
+      env:
+        CHIMERA_IMAGE: ${{ inputs.image }}
+      run: |
+        scratch=$(mktemp -d)
+        project="chimera-smoke-$(basename "$scratch" | tr '[:upper:].' '[:lower:]-')"
+        override="$scratch/compose.yml"
+        cat > "$override" <<'YAML'
+        services:
+          chimera:
+            network_mode: host
+            restart: 'no'
+        YAML
+        compose=(docker compose -p "$project" -f compose.yml -f "$override")
+        node "$GITHUB_ACTION_PATH/mock-broker.mjs" "$scratch/broker-url" > "$scratch/broker.log" 2>&1 &
+        broker=$!
+        cleanup() {
+          if [ "$?" -ne 0 ]; then
+            "${compose[@]}" logs chimera || true
+            cat "$scratch/broker.log" || true
+          fi
+          "${compose[@]}" down --timeout 10 --volumes || true
+          kill "$broker" 2>/dev/null || true
+          wait "$broker" 2>/dev/null || true
+          rm -rf "$scratch"
+        }
+        trap cleanup EXIT
+
+        for attempt in {1..30}; do
+          if [ -s "$scratch/broker-url" ]; then break; fi
+          sleep 1
+        done
+        broker_url=$(cat "$scratch/broker-url")
+
+        "${compose[@]}" run --rm -T --entrypoint node chimera - "$broker_url" \
+          < "$GITHUB_ACTION_PATH/seed-state.cjs"
+        "${compose[@]}" up -d --wait --wait-timeout 80 chimera
+        "${compose[@]}" exec -T chimera chimera status --root /var/lib/chimera > "$scratch/status"
+        grep -E '^  smoke-1: Idle' "$scratch/status"
+        grep -E '^  smoke-2: Idle' "$scratch/status"
+        "${compose[@]}" exec -T chimera sh -ec '
+          test "$(id -u)" = 10001
+          test "$(stat -c %a runners/smoke-1/rsa_params.json)" = 600
+          case "$(uname -m)" in
+            x86_64) architecture=x64 ;;
+            aarch64) architecture=arm64 ;;
+            *) exit 1 ;;
+          esac
+          for major in 20 24; do
+            "externals/node${major}-linux-${architecture}/bin/node" --version | grep -E "^v24\."
+          done
+        '
+
+        # An unclean exit leaves stale metadata in the mounted state directory.
+        "${compose[@]}" kill -s SIGKILL chimera
+        "${compose[@]}" run --rm -T --entrypoint sh chimera -ec 'test -s chimera.pid; test -s state.json'
+        "${compose[@]}" rm -f chimera
+        "${compose[@]}" up -d --wait --wait-timeout 80 chimera
+        "${compose[@]}" exec -T chimera chimera status --root /var/lib/chimera > "$scratch/status"
+        grep -E '^  smoke-1: Idle' "$scratch/status"
+        grep -E '^  smoke-2: Idle' "$scratch/status"
+
+        # The image and Compose use SIGTERM and preserve registrations on exit.
+        "${compose[@]}" stop --timeout 30 chimera
+        container=$("${compose[@]}" ps --all --quiet chimera)
+        test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 0
+        "${compose[@]}" logs --no-color chimera | grep -F 'daemon shut down'
+        test "$(grep -Fxc 'session deleted' "$scratch/broker.log")" = 2
+        "${compose[@]}" run --rm -T --entrypoint sh chimera -ec '
+          test -s config.toml
+          test -s runners/smoke-1/rsa_params.json
+          test -s runners/smoke-2/rsa_params.json
+          test ! -e chimera.pid
+          test ! -e state.json
+        '

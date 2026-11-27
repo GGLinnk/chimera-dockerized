@@ -1,0 +1,15 @@
+services:
+  chimera:
+    group_add:
+      - "${DOCKER_SOCKET_GID:?Set DOCKER_SOCKET_GID to the Docker socket group ID}"
+    volumes:
+      - type: bind
+        source: /var/lib/chimera
+        target: /var/lib/chimera
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
