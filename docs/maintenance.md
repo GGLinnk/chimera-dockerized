@@ -2,7 +2,11 @@
 
 ## Repository setup
 
-The source branch is `main`. The published package is `ghcr.io/gglinnk/chimera-docker`. GitHub-hosted Linux runners provide the build and validation environment, independent of the packaged runner.
+The source branch is `main`. The publication target is `ghcr.io/gglinnk/chimera-docker`. GitHub-hosted Linux runners provide the build and validation environment, independent of the packaged runner.
+
+The GitHub Free setup below assumes a public packaging repository, where standard hosted Actions runners, protected branches, and artifact attestations are available without a paid plan.
+
+For a private packaging repository, standard hosted runners use the plan's included Actions minutes, with additional usage subject to billing. Private branch protection requires a supported paid plan. This workflow's GitHub artifact attestation step requires GitHub Enterprise Cloud for private repositories. [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage) · [Branch protection availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches) · [Artifact attestation availability](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations#who-can-use-this-feature)
 
 1. Enable GitHub Actions on the packaging repository and let the first CI run register its `Validation gate` check.
 2. Protect `main` in **Settings → Branches** or **Settings → Rules → Rulesets**. Require a pull request and the `Validation gate` status check, require the branch to be up to date, and apply the policy to administrators without bypass exceptions. [GitHub branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
